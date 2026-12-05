@@ -52,6 +52,13 @@ foreach($bits in 32,64){
  if($LASTEXITCODE){throw 'Arma extension'}
  cmd /d /c "call `"$vc`" $arch >nul && cl /nologo /std:c++17 /EHsc /utf-8 /MT /O2 `"$src\test.cpp`" /link /OUT:probeInstall.exe uuid.lib shell32.lib ole32.lib advapi32.lib version.lib user32.lib"
  if($LASTEXITCODE){throw 'Test harness'}
+ # The hosted runner lacks the DirectX legacy runtime supplied with Arma.
+ $cab=Get-ChildItem $dx -Recurse -Filter "*X3DAudio_${arch}.cab" | Where-Object Name -match 'Feb2010' | Select-Object -First 1
+ if(!$cab){throw "Falta el redistribuible X3DAudio 1.7 $arch"}
+ $rt=New-Item -Force -ItemType Directory "runtime/$bits"
+ & expand.exe '-F:X3DAudio1_7.dll' $cab.FullName $rt.FullName
+ if($LASTEXITCODE){throw "DirectX runtime $arch"}
+ Copy-Item (Join-Path $rt.FullName 'X3DAudio1_7.dll') ./X3DAudio1_7.dll -Force
  $original="stock$bits.dll"
  & .\probeInstall.exe $bits "test$bits" "$mod/addons/mexfor_acre2_boot.pbo" $original;if($LASTEXITCODE){throw 'Install test'}
  foreach($ver in '3.3.1','3.3.2','3.5.0','3.5.1','3.5.2','3.5.3','3.5.4','3.5.5','3.5.6','3.6.0','3.6.1','3.6.2'){

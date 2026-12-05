@@ -25,6 +25,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./MEXFOR-Complementaries/boot/make.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dx-runtime-for-tests
+          path: runtime/
+          retention-days: 1
       - name: Publish boot mod
         shell: pwsh
         env:
@@ -46,6 +51,10 @@ jobs:
         version: ['3.3.1','3.3.2','3.5.0','3.5.1','3.5.2','3.5.3','3.5.5','3.5.6','3.6.0','3.6.1','3.6.2']
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dx-runtime-for-tests
+          path: runtime
       - name: Cargar plugin en el cliente oficial
         shell: pwsh
         env:

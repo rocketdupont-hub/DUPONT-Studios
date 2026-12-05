@@ -10,6 +10,7 @@ $vi=$exe.VersionInfo
 if("$($vi.FileMajorPart).$($vi.FileMinorPart).$($vi.FileBuildPart)" -ne $Version){throw 'Version incorrecta'}
 gh release download $Tag -R $env:GITHUB_REPOSITORY -p mexfor_acre2_boot.pbo
 if($LASTEXITCODE){throw 'No PBO'}
+Copy-Item "runtime/$Bits/X3DAudio1_7.dll" $exe.DirectoryName -Force
 $plugins=Join-Path $exe.DirectoryName plugins
 New-Item $plugins -ItemType Directory -Force | Out-Null
 $env:PA_PLUGIN=Join-Path $plugins "acre2_win$Bits.dll"
