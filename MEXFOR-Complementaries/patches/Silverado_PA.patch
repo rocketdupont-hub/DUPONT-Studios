@@ -1,0 +1,126 @@
+--- a/extensions/src/ACRE2Core/RadioEffect.h
++++ b/extensions/src/ACRE2Core/RadioEffect.h
+@@ -5,9 +5,12 @@
+ #include "AcreSettings.h"
+ #include "SoundMonoEffect.h"
+ #include "FilterRadio.h"
++#include "SilveradoHorn.h"
+ 
+ class CRadioEffect : public CSoundMonoEffect {
+ private:
++    silverado::Horn horn;
++    bool usingHorn = false;
+     CFilterRadio *radioFilter;
+ public:
+     CRadioEffect();
+--- a/extensions/src/ACRE2Core/RadioEffect.cpp
++++ b/extensions/src/ACRE2Core/RadioEffect.cpp
+@@ -11,6 +11,13 @@
+ }
+ void CRadioEffect::process(short *samples, int sampleCount) {
+ 
++    if (getParam("silveradoPA") > 0.f) {
++        if (!usingHorn) horn.reset();
++        usingHorn = true;
++        horn.process(samples, sampleCount);
++        return;
++    }
++    usingHorn = false;
+     bool noise = true;
+     if (this->getParam("disableNoise"))
+         noise = false;
+--- a/extensions/src/ACRE2Core/PositionalMixdownEffect.h
++++ b/extensions/src/ACRE2Core/PositionalMixdownEffect.h
+@@ -4,12 +4,15 @@
+ 
+ #include "SoundMixdownEffect.h"
+ #include "FilterPosition.h"
++#include "SilveradoHorn.h"
+ 
+ #define POSITIONAL_EFFECT_ISLOCAL    0x00000000
+ #define POSITIONAL_EFFECT_ISWORLD    0x00000001
+ 
+ class CPositionalMixdownEffect : public CSoundMixdownEffect {
+ private:
++    silverado::Spread spread;
++    bool usingSpread = false;
+     static CFilterPosition positionFilter;
+ public:
+     CPositionalMixdownEffect() {
+@@ -26,5 +29,11 @@
+     };
+     void process(short* samples, int sampleCount, int channels, const unsigned int speakerMask) {
+         this->positionFilter.process(samples, sampleCount, channels, speakerMask, this);
++        const bool active = channels == 2 && getParam("silveradoPA") > 0.f;
++        if (active) {
++            if (!usingSpread) spread.reset();
++            spread.process(samples, sampleCount);
++        }
++        usingSpread = active;
+     };
+ };
+--- a/extensions/src/ACRE2Core/updateSpeakingData.h
++++ b/extensions/src/ACRE2Core/updateSpeakingData.h
+@@ -104,6 +104,10 @@
+                     speaker->channels[channelId]->getEffectInsert(2)->setParam("disableNoise", FALSE);
+                     speaker->channels[channelId]->getEffectInsert(2)->setParam("signalQuality", vMessage->getParameterAsFloat(5 + (i * 7)));
+                     speaker->channels[channelId]->getEffectInsert(2)->setParam("signalModel", vMessage->getParameterAsFloat(6 + (i * 7)));
++                    const bool horn = vMessage->getParameterAsFloat(6 + i*7) == 7301.f
++                        && vMessage->getParameterAsFloat(7 + i*7) > 0.f;
++                    speaker->channels[channelId]->getEffectInsert(2)->setParam("silveradoPA", horn ? 1.f : 0.f);
++                    speaker->channels[channelId]->getMixdownEffectInsert(0)->setParam("silveradoPA", horn ? 1.f : 0.f);
+ 
+                     speaker->channels[channelId]->getMixdownEffectInsert(0)->setParam("isLoudSpeaker", vMessage->getParameterAsFloat(7 + (i * 7)));
+                     if (vMessage->getParameterAsFloat(7 + (i * 7))) {
+--- /dev/null
++++ b/extensions/src/ACRE2Core/SilveradoHorn.h
+@@ -0,0 +1,49 @@
++#pragma once
++#include <cmath>
++#include <array>
++
++// ACRE2TS voice frames run at 48 kHz. State belongs to one received radio channel.
++namespace silverado {
++inline short pcm(float x) {
++    return static_cast<short>(x < -32768.f ? -32768.f : (x > 32767.f ? 32767.f : x));
++}
++struct Section {
++    float b0,b1,b2,a1,a2;
++    float z1=0,z2=0;
++    float tick(float x) {
++        const float y=b0*x+z1;
++        z1=b1*x-a1*y+z2;
++        z2=b2*x-a2*y;
++        return y;
++    }
++};
++class Horn {
++    Section high{.96812298f,-1.93624596f,.96812298f,-1.93522955f,.93726236f};
++    Section presence{1.04962774f,-1.77973016f,.78067380f,-1.77973016f,.83030154f};
++    Section low{.05055624f,.10111247f,.05055624f,-1.27101322f,.47323816f};
++public:
++    void reset() { high.z1=high.z2=presence.z1=presence.z2=low.z1=low.z2=0; }
++    void process(short* samples,int frames) {
++        for(int i=0;i<frames;++i) {
++            const float shaped=low.tick(presence.tick(high.tick(samples[i]/32768.f)));
++            samples[i]=pcm(32768.f*.9f*std::tanh(1.22f*shaped));
++        }
++    }
++};
++class Spread {
++    std::array<float,1024> left{},right{};
++    unsigned index=0;
++public:
++    void reset() { left.fill(0); right.fill(0); index=0; }
++    void process(short* samples,int frames) {
++        for(int i=0;i<frames;++i) {
++            const float l=samples[2*i],r=samples[2*i+1];
++            // Short cross-reflections after positioning; no delayed full-strength copy.
++            const float side=.16f*right[(index-547u)&1023u]-.13f*left[(index-827u)&1023u];
++            samples[2*i]=pcm(l+side);
++            samples[2*i+1]=pcm(r-side);
++            left[index]=l; right[index]=r; index=(index+1)&1023u;
++        }
++    }
++};
++}

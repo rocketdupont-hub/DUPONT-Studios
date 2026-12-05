@@ -1,0 +1,6 @@
+onLoadName="Silverado | PA Nativo - timbre y proyeccion";
+disabledAI=1;
+respawn=0;
+class Header {gameType=Coop;minPlayers=2;maxPlayers=3;};
+
+
