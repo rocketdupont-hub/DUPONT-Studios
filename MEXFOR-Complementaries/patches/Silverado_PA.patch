@@ -74,7 +74,7 @@
                      if (vMessage->getParameterAsFloat(7 + (i * 7))) {
 --- /dev/null
 +++ b/extensions/src/ACRE2Core/SilveradoHorn.h
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,89 @@
 +#pragma once
 +#include <cmath>
 +#include <array>
@@ -95,15 +95,28 @@
 +    }
 +};
 +class Horn {
++    // Capsule resonance around 1.5 kHz; gated breath follows each syllable.
++    Section capsule{1.1169f,-1.8124f,.7310f,-1.8124f,.8479f};
++    float envelope=0, airLow=0, airHigh=0;
++    unsigned noiseState=7301;
++
 +    Section high{.96812298f,-1.93624596f,.96812298f,-1.93522955f,.93726236f};
 +    Section presence{1.04962774f,-1.77973016f,.78067380f,-1.77973016f,.83030154f};
 +    Section low{.05055624f,.10111247f,.05055624f,-1.27101322f,.47323816f};
 +public:
-+    void reset() { high.z1=high.z2=presence.z1=presence.z2=low.z1=low.z2=0; }
++    void reset() { envelope=airLow=airHigh=capsule.z1=capsule.z2=0; noiseState=7301; high.z1=high.z2=presence.z1=presence.z2=low.z1=low.z2=0; }
 +    void process(short* samples,int frames) {
 +        for(int i=0;i<frames;++i) {
 +            const float shaped=low.tick(presence.tick(high.tick(samples[i]/32768.f)));
-+            samples[i]=pcm(32768.f*.9f*std::tanh(1.22f*shaped));
++            const float level=std::fabs(shaped);
++            envelope+=(level-envelope)*(level>envelope ? .018f : .0018f);
++            noiseState=1664525u*noiseState+1013904223u;
++            const float noise=(noiseState>>8)*(2.f/16777216.f)-1.f;
++            airLow+=.47f*(noise-airLow);
++            airHigh+=.19f*(airLow-airHigh);
++            const float driven=capsule.tick(shaped);
++            const float grit=.65f*std::tanh(2.1f*driven)+.35f*driven;
++            samples[i]=pcm(32768.f*.9f*std::tanh(1.22f*(grit+.22f*envelope*(airLow-airHigh))));
 +        }
 +    }
 +};
@@ -123,4 +136,79 @@
 +        }
 +    }
 +};
++// One wet return per mixer, fed after vehicle positioning. Drains after PTT release.
++class OutdoorEcho {
++    std::array<float,16384> left{},right{};
++    unsigned index=0;
++    int remaining=0;
++    float dampL=0,dampR=0;
++public:
++    void render(short* output,const float* send,int frames) {
++        for(int i=0;i<frames;++i) {
++            const float l=send ? send[2*i] : 0, r=send ? send[2*i+1] : 0;
++            if(l || r) remaining=96000;
++            if(!remaining) continue;
++            const float lateL=left[(index-9029u)&16383u];
++            const float lateR=right[(index-10477u)&16383u];
++            dampL+=.33f*(lateL-dampL);
++            dampR+=.33f*(lateR-dampR);
++            const float wetL=.39f*left[(index-3263u)&16383u]+.42f*dampL;
++            const float wetR=.39f*right[(index-3931u)&16383u]+.42f*dampR;
++            left[index]=l+.42f*dampL+.12f*dampR;
++            right[index]=r+.42f*dampR+.12f*dampL;
++            index=(index+1)&16383u;
++            output[2*i]=pcm(output[2*i]+wetL);
++            output[2*i+1]=pcm(output[2*i+1]+wetR);
++            if(--remaining==0) { left.fill(0); right.fill(0); dampL=dampR=0; }
++        }
++    }
++};
 +}
+--- a/extensions/src/ACRE2Core/SoundMixer.h
++++ b/extensions/src/ACRE2Core/SoundMixer.h
+@@ -5,11 +5,15 @@
+ #include "Lockable.h"
+ #include "SoundMonoChannel.h"
+ 
++#include "SilveradoHorn.h"
++#include <vector>
+ #include <set>
+ #include <concurrent_unordered_set.h>
+ 
+ class CSoundMixer : public CLockable {
+ private:
++    silverado::OutdoorEcho paEcho;
++    std::vector<float> paSend;
+     concurrency::concurrent_unordered_set<CSoundChannelMono *> channelList;
+ public:
+     CSoundMixer() { };
+--- a/extensions/src/ACRE2Core/SoundMixer.cpp
++++ b/extensions/src/ACRE2Core/SoundMixer.cpp
+@@ -31,6 +31,7 @@
+     CSoundMixdownEffect *mixdownEffect;
+     std::set<CSoundChannelMono *> cleanUp;
+     this->lock();
++    paSend.clear();
+     for (auto it = channelList.begin(); it != channelList.end(); ++it) {
+         memset(monoSamples, 0x00, sampleCount*sizeof(short) );
+         memset(mixSamples, 0x00, sampleCount*channels*sizeof(short) );
+@@ -66,6 +67,11 @@
+                 }
+             }
+             
++            auto position = channel->getMixdownEffectInsert(0);
++            if (channels == 2 && position && position->getParam("silveradoPA") > 0.f) {
++                if (paSend.empty()) paSend.resize(sampleCount*2,0.f);
++                for (int i=0;i<sampleCount*2;++i) paSend[i]+=mixSamples[i];
++            }
+             for (int i = 0; i < sampleCount*channels; ++i) {
+                 //mixSamples[i] = mixSamples[i]*1.75f;
+                 if (samples[i]+mixSamples[i] >= SHRT_MAX) {
+@@ -85,6 +91,7 @@
+         }
+         channel->unlock();
+     }
++    if (channels == 2) paEcho.render(samples,paSend.empty()?nullptr:paSend.data(),sampleCount);
+     if (cleanUp.size() > 0) {
+         for (auto it = cleanUp.begin(); it != cleanUp.end(); ++it) {
+             this->releaseChannel((CSoundChannelMono *)*it);

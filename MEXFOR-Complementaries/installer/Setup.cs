@@ -17,7 +17,8 @@ class Installer {
         if(!File.Exists(target)) throw new IOException("Instala ACRE2 2.14.0.1064 para TeamSpeak 3 x64 primero.");
         var current=Hash(File.ReadAllBytes(target));
         var custom=Hash(payload);
-        if(current!=Stock && current!=custom) throw new IOException("La versión de ACRE2 instalada difiere de esta edición. Se conservaron tus archivos.");
+        bool previous=current=="09F4792514750F21B713812FA3B20157AC5FEDF12DF1A412EB86B354A9D9155F" && File.Exists(backup);
+        if(current!=Stock && current!=custom && !previous) throw new IOException("La versión de ACRE2 instalada difiere de esta edición. Se conservaron tus archivos.");
         bool saved=File.Exists(backup);
         if(saved && Hash(File.ReadAllBytes(backup))!=Stock) throw new IOException("La copia original requiere revisión.");
         if(remove) {
