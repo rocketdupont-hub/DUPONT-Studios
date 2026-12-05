@@ -1,0 +1,35 @@
+name: MEXFOR TS3 bootstrap
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'MEXFOR-Complementaries/boot/**'
+      - '.github/workflows/boot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: IDI-Systems/acre2
+          ref: v2.14.0.1064
+          path: upstream
+      - name: Build Windows plugins and check client API matrix
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./MEXFOR-Complementaries/boot/make.ps1
+      - name: Publish boot mod
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pbo='dist/@MEXFOR_Complements_ACRE2/addons/mexfor_acre2_boot.pbo'
+          gh release create "ts3-boot-${{ github.run_number }}" MEXFOR-Complements-ACRE2.zip $pbo --target $env:GITHUB_SHA --prerelease --title 'MEXFOR Complements - ACRE2' --notes 'Carga el ZIP extraído como mod local junto a la Silverado y ACRE2. Incluye PBO de arranque y extensiones Windows.'
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}

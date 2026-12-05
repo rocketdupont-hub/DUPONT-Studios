@@ -1,5 +1,11 @@
 name: Windows PA
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore:
+      - 'MEXFOR-Complementaries/boot/**'
+      - '.github/workflows/boot.yml'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
