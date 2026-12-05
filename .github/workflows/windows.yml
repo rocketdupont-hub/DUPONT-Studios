@@ -35,11 +35,31 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --config RelWithDebInfo --target ACRE2TS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Identificar DLL de las versiones publicadas
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hashes = foreach ($tag in $tags) {
+            if ($tag -notmatch '^pa-test-(\d+)$' -or [int]$Matches[1] -ge [int]$env:GITHUB_RUN_NUMBER) { continue }
+            $dir = Join-Path $env:RUNNER_TEMP $tag
+            gh release download $tag -R $env:GITHUB_REPOSITORY -D $dir -p MEXFOR-PA-Setup.exe -p SHA256.txt
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $exe = Join-Path $dir 'MEXFOR-PA-Setup.exe'
+            if ((Get-FileHash $exe).Hash -ne (Get-Content (Join-Path $dir 'SHA256.txt') -Raw).Trim()) { throw "SHA incorrecto: $tag" }
+            $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($exe))
+            $stream = $assembly.GetManifestResourceStream('silverado.dll')
+            try { (Get-FileHash -InputStream $stream).Hash } finally { $stream.Dispose() }
+          }
+          if (!$hashes) { throw 'Faltan las versiones anteriores' }
+          $hashes | Sort-Object -Unique | Set-Content previous.txt -Encoding ascii
       - name: Empaquetar instalador
         shell: pwsh
         run: |
           $dll = Resolve-Path upstream/plugin/acre2_win64.dll
-          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/resource:$dll,silverado.dll" /out:MEXFOR-PA-Setup.exe (Resolve-Path MEXFOR-Complementaries/installer/Setup.cs).Path
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/resource:$dll,silverado.dll" /resource:previous.txt,previous.txt /out:MEXFOR-PA-Setup.exe (Resolve-Path MEXFOR-Complementaries/installer/Setup.cs).Path
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           (Get-FileHash MEXFOR-PA-Setup.exe).Hash | Set-Content SHA256.txt
       - uses: actions/upload-artifact@v4
