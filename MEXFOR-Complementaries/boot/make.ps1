@@ -48,9 +48,9 @@ $mod=(Resolve-Path 'dist/@MEXFOR_Complements_ACRE2').Path
 foreach($bits in 32,64){
  $arch=if($bits -eq 64){'x64'}else{'x86'}
  $dll=if($bits -eq 64){'mexfor_acre2_boot_x64.dll'}else{'mexfor_acre2_boot.dll'}
- cmd /d /c "call `"$vc`" $arch >nul && cl /nologo /std:c++17 /EHsc /utf-8 /MT /O2 /LD `"$src\bootstrap.cpp`" /link /OUT:`"$mod\$dll`" bcrypt.lib shell32.lib ole32.lib advapi32.lib version.lib user32.lib"
+ cmd /d /c "call `"$vc`" $arch >nul && cl /nologo /std:c++17 /EHsc /utf-8 /MT /O2 /LD `"$src\bootstrap.cpp`" /link /OUT:`"$mod\$dll`" uuid.lib shell32.lib ole32.lib advapi32.lib version.lib user32.lib"
  if($LASTEXITCODE){throw 'Arma extension'}
- cmd /d /c "call `"$vc`" $arch >nul && cl /nologo /std:c++17 /EHsc /utf-8 /MT /O2 `"$src\test.cpp`" /link /OUT:probeInstall.exe bcrypt.lib shell32.lib ole32.lib advapi32.lib version.lib user32.lib"
+ cmd /d /c "call `"$vc`" $arch >nul && cl /nologo /std:c++17 /EHsc /utf-8 /MT /O2 `"$src\test.cpp`" /link /OUT:probeInstall.exe uuid.lib shell32.lib ole32.lib advapi32.lib version.lib user32.lib"
  if($LASTEXITCODE){throw 'Test harness'}
  $original="stock$bits.dll"
  & .\probeInstall.exe $bits "test$bits" "$mod/addons/mexfor_acre2_boot.pbo" $original;if($LASTEXITCODE){throw 'Install test'}

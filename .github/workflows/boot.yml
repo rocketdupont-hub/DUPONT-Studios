@@ -33,3 +33,21 @@ jobs:
           $pbo='dist/@MEXFOR_Complements_ACRE2/addons/mexfor_acre2_boot.pbo'
           gh release create "ts3-boot-${{ github.run_number }}" MEXFOR-Complements-ACRE2.zip $pbo --target $env:GITHUB_SHA --prerelease --title 'MEXFOR Complements - ACRE2' --notes 'Carga el ZIP extraído como mod local junto a la Silverado y ACRE2. Incluye PBO de arranque y extensiones Windows.'
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
+  clients:
+    name: TS3 ${{ matrix.version }} win${{ matrix.bits }}
+    needs: package
+    runs-on: windows-2022
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        bits: [32, 64]
+        version: ['3.3.1','3.3.2','3.5.0','3.5.1','3.5.2','3.5.3','3.5.5','3.5.6','3.6.0','3.6.1','3.6.2']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cargar plugin en el cliente oficial
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./MEXFOR-Complementaries/boot/clients.ps1 -Bits '${{ matrix.bits }}' -Version '${{ matrix.version }}' -Tag 'ts3-boot-${{ github.run_number }}'

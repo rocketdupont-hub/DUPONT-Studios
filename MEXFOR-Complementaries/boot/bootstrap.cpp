@@ -1,7 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <bcrypt.h>
+#include <wincrypt.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <filesystem>
@@ -26,7 +26,14 @@ static HMODULE module;
 static void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 static std::string digest(const Bytes& bytes){
     std::array<unsigned char,32> hash{};
-    require(BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,const_cast<PUCHAR>(bytes.data()),static_cast<ULONG>(bytes.size()),hash.data(),32)==0,"Error al verificar SHA-256.");
+    HCRYPTPROV provider=0;HCRYPTHASH ctx=0;DWORD len=32;
+    require(CryptAcquireContextW(&provider,nullptr,nullptr,PROV_RSA_AES,CRYPT_VERIFYCONTEXT)!=FALSE,"No se pudo inicializar SHA-256.");
+    bool ok=CryptCreateHash(provider,CALG_SHA_256,0,0,&ctx) &&
+        CryptHashData(ctx,bytes.data(),static_cast<DWORD>(bytes.size()),0) &&
+        CryptGetHashParam(ctx,HP_HASHVAL,hash.data(),&len,0);
+    if(ctx)CryptDestroyHash(ctx);
+    CryptReleaseContext(provider,0);
+    require(ok && len==32,"Error al verificar SHA-256.");
     char hex[65]={};for(size_t i=0;i<32;++i)std::snprintf(hex+i*2,3,"%02X",hash[i]);return hex;
 }
 static Bytes read(const Path& p){
@@ -125,10 +132,10 @@ static const char* run(){
     auto pbo=Path(path).parent_path()/L"addons"/L"mexfor_acre2_boot.pbo";
     std::map<bool,Bytes> verified;for(const auto& d:dirs)if(!verified.count(d.second.x64))verified.emplace(d.second.x64,payload(pbo,d.second));
     while(clientOpen()){
-        if(MessageBoxW(nullptr,L"Cierra TeamSpeak 3 para instalar la nueva versión y pulsa Reintentar. Cancelar pospone la actualización hasta el próximo inicio de Arma 3.",title,MB_RETRYCANCEL|MB_ICONINFORMATION)==IDCANCEL)return "deferred";
+        if(MessageBoxW(nullptr,L"Cierra TeamSpeak 3 para instalar la nueva versiÃ³n y pulsa Reintentar. Cancelar pospone la actualizaciÃ³n hasta el prÃ³ximo inicio de Arma 3.",title,MB_RETRYCANCEL|MB_ICONINFORMATION)==IDCANCEL)return "deferred";
     }
     for(const auto& d:dirs)install(d.first,d.second,verified.at(d.second.x64));
-    auto msg=L"Se ha instalado MEXFOR Complements - ACRE2 (PA v7).\n\nEl plugin de TeamSpeak 3 se ha copiado o actualizado en:\n"+changed+L"\nAbre TeamSpeak 3 y comprueba que MEXFOR Complements - ACRE2 esté habilitado en Complementos.";
+    auto msg=L"Se ha instalado MEXFOR Complements - ACRE2 (PA v7).\n\nEl plugin de TeamSpeak 3 se ha copiado o actualizado en:\n"+changed+L"\nAbre TeamSpeak 3 y comprueba que MEXFOR Complements - ACRE2 estÃ© habilitado en Complementos.";
     MessageBoxW(nullptr,msg.c_str(),title,MB_OK|MB_ICONINFORMATION);return "installed";
 }
 extern "C" __declspec(dllexport) void __stdcall RVExtensionVersion(char* out,int n){if(n>0)std::snprintf(out,n,"1.0");}
