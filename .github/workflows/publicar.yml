@@ -1,0 +1,49 @@
+name: Publicar instalador PA
+on:
+  workflow_run:
+    workflows: ["Windows PA"]
+    types: [completed]
+permissions: {}
+jobs:
+  publicar:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: windows-2022
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      REV: ${{ github.event.workflow_run.head_sha }}
+      TAG: pa-test-${{ github.event.workflow_run.run_number }}
+    steps:
+      - name: Verificar el instalador y la DLL integrada
+        shell: pwsh
+        run: |
+          gh run download $env:RUN_ID -R $env:REPO -n MEXFOR-PA-Setup-x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-Content SHA256.txt -Raw).Trim()
+          if ((Get-FileHash MEXFOR-PA-Setup.exe).Hash -ne $hash) {throw 'SHA-256 incorrecto'}
+          $assembly = [Reflection.Assembly]::LoadFile((Resolve-Path MEXFOR-PA-Setup.exe).Path)
+          $stream = $assembly.GetManifestResourceStream('silverado.dll')
+          if (!$stream) {throw 'Falta el recurso silverado.dll'}
+          $temp = Join-Path $env:RUNNER_TEMP 'acre2_win64.dll'
+          $output = [IO.File]::Create($temp)
+          try {$stream.CopyTo($output)} finally {$output.Dispose();$stream.Dispose()}
+          $env:PA_DLL = $temp
+          @'
+          import ctypes, os, struct
+          from pathlib import Path
+          b=Path(os.environ["PA_DLL"]).read_bytes()
+          assert struct.unpack_from("<H", b, struct.unpack_from("<I",b,60)[0]+4)[0]==0x8664
+          for name in (b"ts3plugin_infoData",b"ts3plugin_init",b"ts3plugin_apiVersion",b"Silverado PA DSP"):
+              assert name in b, name
+          print("DLL x64 y diagnostico de TeamSpeak presentes")
+          '@ | python -
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+      - name: Publicar descarga para probadores
+        shell: pwsh
+        run: |
+          gh release create $env:TAG MEXFOR-PA-Setup.exe SHA256.txt -R $env:REPO --target $env:REV --prerelease --title "MEXFOR Complementaries · Megáfono Silverado (prueba x64)" --notes "DUPONT Studios. Requiere ACRE2 2.14.0.1064 y TeamSpeak 3 x64. Cierra TeamSpeak para instalar o restaurar con el mismo EXE. Abre la misión Silverado_PA_Nativo.VR y compara las tomas C y D. En TeamSpeak vuelve a seleccionar el servidor para actualizar el contador de muestras. Pendiente de validación acústica con dos jugadores."
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
