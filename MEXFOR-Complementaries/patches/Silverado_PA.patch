@@ -115,8 +115,8 @@
 +            airLow+=.47f*(noise-airLow);
 +            airHigh+=.19f*(airLow-airHigh);
 +            const float driven=capsule.tick(shaped);
-+            const float grit=.65f*std::tanh(2.1f*driven)+.35f*driven;
-+            samples[i]=pcm(32768.f*.9f*std::tanh(1.22f*(grit+.22f*envelope*(airLow-airHigh))));
++            const float grit=.59f*std::tanh(2.1f*driven)+.31f*driven+.10f*(std::tanh(3.1f*driven+.24f)-.23549575f);
++            samples[i]=pcm(32768.f*(.9f/1.4f)*std::tanh(1.22f*(grit+.34f*envelope*(airLow-airHigh))));
 +        }
 +    }
 +};
@@ -163,8 +163,8 @@
 +            const float lateR=right[(index-10477u)&16383u];
 +            dampL+=.33f*(lateL-dampL);
 +            dampR+=.33f*(lateR-dampR);
-+            const float wetL=.39f*left[(index-3263u)&16383u]+.42f*dampL;
-+            const float wetR=.39f*right[(index-3931u)&16383u]+.42f*dampR;
++            const float wetL=.195f*left[(index-3263u)&16383u]+.21f*dampL;
++            const float wetR=.195f*right[(index-3931u)&16383u]+.21f*dampR;
 +            left[index]=l+.42f*dampL+.12f*dampR;
 +            right[index]=r+.42f*dampR+.12f*dampL;
 +            index=(index+1)&16383u;
@@ -223,3 +223,38 @@
      if (cleanUp.size() > 0) {
          for (auto it = cleanUp.begin(); it != cleanUp.end(); ++it) {
              this->releaseChannel((CSoundChannelMono *)*it);
+--- /dev/null
++++ b/extensions/src/ACRE2TS/PaActivity.h
+@@ -0,0 +1,24 @@
++#pragma once
++#include <windows.h>
++#include <cmath>
++namespace pa_activity {
++struct Levels { volatile LONG armed; volatile LONG voiced; };
++class Link {
++    HANDLE handle;
++public:
++    Levels* state;
++    Link():handle(CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Levels),L"Local\\DUPONT_Silverado_PA_Activity_1")),state(handle?static_cast<Levels*>(MapViewOfFile(handle,FILE_MAP_ALL_ACCESS,0,0,sizeof(Levels))):nullptr) {}
++    ~Link(){ if(state)UnmapViewOfFile(state); if(handle)CloseHandle(handle); }
++};
++inline void capture(const short* pcm,int frames,int channels){
++    static Link link;
++    if(!link.state || frames<=0 || channels<=0)return;
++    DWORD now=GetTickCount();
++    DWORD armed=static_cast<DWORD>(InterlockedCompareExchange(&link.state->armed,0,0));
++    if(!armed || now-armed>250)return;
++    double energy=0;
++    const int count=frames*channels;
++    for(int i=0;i<count;++i){double x=pcm[i];energy+=x*x;}
++    if(energy/count>360.0*360.0)InterlockedExchange(&link.state->voiced,static_cast<LONG>(now));
++}
++}
+--- a/extensions/src/ACRE2TS/TsCallbacks_sound.cpp
++++ b/extensions/src/ACRE2TS/TsCallbacks_sound.cpp
+@@ -130,3 +130,5 @@
++#include "PaActivity.h"
+ void ts3plugin_onEditCapturedVoiceDataEvent(uint64 server, short* samples, int sampleCount, int channels, int* edited) {
++    pa_activity::capture(samples,sampleCount,channels);
+     CEngine::getInstance()->getSoundEngine()->onEditCapturedVoiceDataEvent(samples, sampleCount, channels);
+ }
