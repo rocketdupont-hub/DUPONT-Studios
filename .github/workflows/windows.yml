@@ -21,9 +21,17 @@ jobs:
       - name: Compilar ACRE2TS x64
         shell: pwsh
         run: |
-          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/Include" -Directory | Sort-Object Name -Descending | Select-Object -First 1
-          $lib = "${env:ProgramFiles(x86)}/Windows Kits/10/Lib/$($sdk.Name)/um/x64"
-          cmake -S upstream/extensions -B build -A x64 "-DDirectX_INCLUDE_DIR=$($sdk.FullName)/um" "-DDirectX_LIBRARY=$lib/d3d9.lib"
+          $archive = Join-Path $env:RUNNER_TEMP 'DXSDK_Jun10.exe'
+          curl.exe --fail --retry 3 --location --output $archive 'https://download.microsoft.com/download/a/e/7/ae743f1f-632b-4809-87a9-aa1bb3458e31/DXSDK_Jun10.exe'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $out = Join-Path $env:RUNNER_TEMP 'dxsdk'
+          7z x $archive "-o$out" -y | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $x3d = Get-ChildItem $out -Filter x3daudio.lib -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
+          if (!$x3d) { throw "Falta la biblioteca x64 del SDK de DirectX" }
+          $env:DXSDK_DIR = $x3d.Directory.Parent.Parent.FullName
+          Write-Host "SDK DirectX x64: $env:DXSDK_DIR"
+          cmake -S upstream/extensions -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build --config RelWithDebInfo --target ACRE2TS
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -31,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           $dll = Resolve-Path upstream/plugin/acre2_win64.dll
-          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/resource:$dll,silverado.dll" /out:MEXFOR-PA-Setup.exe MEXFOR-Complementaries/installer/Setup.cs
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/resource:$dll,silverado.dll" /out:MEXFOR-PA-Setup.exe (Resolve-Path MEXFOR-Complementaries/installer/Setup.cs).Path
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           (Get-FileHash MEXFOR-PA-Setup.exe).Hash | Set-Content SHA256.txt
       - uses: actions/upload-artifact@v4
@@ -40,4 +48,5 @@ jobs:
           path: |
             MEXFOR-PA-Setup.exe
             SHA256.txt
+
 
