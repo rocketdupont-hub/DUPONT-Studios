@@ -74,7 +74,7 @@
                      if (vMessage->getParameterAsFloat(7 + (i * 7))) {
 --- /dev/null
 +++ b/extensions/src/ACRE2Core/SilveradoHorn.h
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,100 @@
 +#pragma once
 +#include <cmath>
 +#include <array>
@@ -140,6 +140,17 @@
 +class OutdoorEcho {
 +    std::array<float,16384> left{},right{};
 +    unsigned index=0;
++    // Ease loud reflections into available headroom without compressing other voices.
++    static short addReflection(short dry,float wet) {
++        const float room=wet>=0 ? 32767.f-dry : 32768.f+dry;
++        if (room<=0 || wet==0) return dry;
++        const float ratio=std::fabs(wet)/room;
++        if(ratio>.5f) {
++            const float excess=ratio-.5f;
++            wet=std::copysign(room*(.5f+.5f*excess/(.5f+excess)),wet);
++        }
++        return pcm(dry+wet);
++    }
 +    int remaining=0;
 +    float dampL=0,dampR=0;
 +public:
@@ -157,8 +168,8 @@
 +            left[index]=l+.42f*dampL+.12f*dampR;
 +            right[index]=r+.42f*dampR+.12f*dampL;
 +            index=(index+1)&16383u;
-+            output[2*i]=pcm(output[2*i]+wetL);
-+            output[2*i+1]=pcm(output[2*i+1]+wetR);
++            output[2*i]=addReflection(output[2*i],wetL);
++            output[2*i+1]=addReflection(output[2*i+1],wetR);
 +            if(--remaining==0) { left.fill(0); right.fill(0); dampL=dampR=0; }
 +        }
 +    }
