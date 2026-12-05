@@ -1,62 +1,20 @@
-name: MEXFOR TS3 bootstrap
+name: Inventory packaged plugin hashes
 on:
   push:
-    branches: [main]
-    paths:
-      - 'MEXFOR-Complementaries/boot/**'
-      - '.github/workflows/boot.yml'
-  workflow_dispatch:
+    branches: [silverado-garage-unified]
 permissions:
   contents: read
 jobs:
-  package:
+  inventory:
     runs-on: windows-2022
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: IDI-Systems/acre2
-          ref: v2.14.0.1064
-          path: upstream
-      - name: Build Windows plugins and check client API matrix
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./MEXFOR-Complementaries/boot/make.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dx-runtime-for-tests
-          path: runtime/
-          retention-days: 1
-      - name: Publish boot mod
+      - name: Read verified published payload and supported upgrade hashes
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $pbo='dist/@MEXFOR_Complements_ACRE2/addons/mexfor_acre2_boot.pbo'
-          gh release create "ts3-boot-${{ github.run_number }}" MEXFOR-Complements-ACRE2.zip $pbo --target $env:GITHUB_SHA --prerelease --title 'MEXFOR Complements - ACRE2' --notes 'Carga el ZIP extraído como mod local junto a la Silverado y ACRE2. Incluye PBO de arranque y extensiones Windows.'
-          if ($LASTEXITCODE) {exit $LASTEXITCODE}
-  clients:
-    name: TS3 ${{ matrix.version }} win${{ matrix.bits }}
-    needs: package
-    runs-on: windows-2022
-    timeout-minutes: 6
-    strategy:
-      fail-fast: false
-      max-parallel: 12
-      matrix:
-        bits: [32, 64]
-        version: ['3.3.1','3.3.2','3.5.0','3.5.1','3.5.2','3.5.3','3.5.5','3.5.6','3.6.0','3.6.1','3.6.2']
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: dx-runtime-for-tests
-          path: runtime
-      - name: Cargar plugin en el cliente oficial
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./MEXFOR-Complementaries/boot/clients.ps1 -Bits '${{ matrix.bits }}' -Version '${{ matrix.version }}' -Tag 'ts3-boot-${{ github.run_number }}'
+          gh release download pa-test-7 -R $env:GITHUB_REPOSITORY -p MEXFOR-PA-Setup.exe -p SHA256.txt
+          if ((Get-FileHash MEXFOR-PA-Setup.exe).Hash -ne (Get-Content SHA256.txt -Raw).Trim()) {throw 'hash'}
+          $a=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Resolve-Path MEXFOR-PA-Setup.exe)))
+          Write-Host ("LegacyPayload=" + (Get-FileHash -InputStream $a.GetManifestResourceStream('silverado.dll')).Hash)
+          Write-Host ([IO.StreamReader]::new($a.GetManifestResourceStream('previous.txt')).ReadToEnd())
